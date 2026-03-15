@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Time Tracker">
+<title>Time Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.svg">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0f0f0f;
+  --bg2: #1a1a1a;
+  --bg3: #242424;
+  --border: rgba(255,255,255,0.08);
+  --border2: rgba(255,255,255,0.16);
+  --text: #f0f0f0;
+  --text2: #888;
+  --text3: #444;
+  --radius: 18px;
+  --radius-sm: 11px;
+}
+html, body {
+  height: 100%; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  overflow: hidden;
+}
+
+/* ── LAYOUT ── */
+#app {
+  height: 100dvh;
+  display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top, 10px) 10px env(safe-area-inset-bottom, 10px);
+  gap: 8px;
+  max-width: 500px; margin: 0 auto;
+}
+
+/* ── HEADER ── */
+#hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0; padding: 2px 2px 0;
+}
+#hdr-left { display: flex; align-items: center; gap: 10px; }
+#hdr-title { font-size: 16px; font-weight: 600; letter-spacing: -0.3px; }
+#hdr-clock { font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; }
+#hdr-tabs { display: flex; gap: 5px; }
+#hdr-tabs button {
+  font-size: 12px; padding: 4px 11px; border-radius: 20px;
+  border: 0.5px solid var(--border2); background: transparent; color: var(--text2); cursor: pointer;
+  transition: background 0.15s;
+}
+#hdr-tabs button.active { background: var(--text); color: var(--bg); border-color: transparent; font-weight: 500; }
+
+/* ── ACTIVE TIMERS STACK ── */
+#timer-stack {
+  flex-shrink: 0; display: flex; flex-direction: column; gap: 5px;
+  max-height: 140px; overflow-y: auto;
+}
+.trow {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius-sm);
+  padding: 7px 10px; min-height: 38px;
+}
+.trow-pip { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; animation: blink 1.4s ease-in-out infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.25} }
+.trow-name { flex: 1; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow-elapsed { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
+.trow-stop {
+  font-size: 11px; padding: 3px 9px; border-radius: 20px;
+  border: 0.5px solid var(--border2); background: transparent; color: var(--text2);
+  cursor: pointer; flex-shrink: 0; transition: background 0.1s;
+}
+.trow-stop:hover { background: rgba(255,255,255,0.08); }
+#no-timers { font-size: 12px; color: var(--text3); text-align: center; padding: 6px 0; }
+
+/* ── GRID VIEW ── */
+#view-grid { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+#act-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 8px; flex: 1; min-height: 0;
+}
+.abt {
+  position: relative; border: 0.5px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6px;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+  overflow: hidden; transition: transform 0.1s; background: var(--bg2);
+  min-height: 0;
+}
+.abt:active { transform: scale(0.93); }
+.abt.is-active { border-width: 1.5px; border-color: rgba(255,255,255,0.35); }
+.abt .abt-fill { position: absolute; inset: 0; opacity: 0.13; }
+.abt .abt-ring {
+  position: absolute; inset: 0; border-radius: var(--radius);
+  border: 2.5px solid rgba(255,255,255,0.28);
+  transform: scale(0); transition: transform 0.65s cubic-bezier(0.25,0,0,1);
+  pointer-events: none;
+}
+.abt.pressing .abt-ring { transform: scale(1); }
+.abt .abt-icon { font-size: clamp(20px, 4vw, 28px); line-height: 1; position: relative; z-index: 1; }
+.abt .abt-label { font-size: clamp(10px, 2.5vw, 13px); font-weight: 500; position: relative; z-index: 1; color: var(--text); }
+.abt .abt-count {
+  position: absolute; top: 6px; right: 7px;
+  font-size: 10px; font-weight: 600; color: #fff;
+  background: rgba(255,255,255,0.18); border-radius: 20px;
+  padding: 1px 6px; z-index: 2; display: none;
+}
+.abt.is-active .abt-count { display: block; }
+
+/* ── SUB LAYER ── */
+#sub-layer {
+  display: none; background: var(--bg2); border: 0.5px solid var(--border2);
+  border-radius: var(--radius); padding: 11px 13px; flex-shrink: 0;
+}
+#sub-layer.open { display: block; }
+#sub-header { font-size: 12px; color: var(--text2); margin-bottom: 9px; }
+#sub-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip {
+  padding: 6px 13px; border-radius: 20px; border: 0.5px solid var(--border2);
+  font-size: 13px; cursor: pointer; background: var(--bg3); color: var(--text);
+  transition: background 0.1s;
+}
+.chip:active { background: rgba(255,255,255,0.12); }
+
+/* ── NOTE MODAL ── */
+#note-modal-wrap {
+  display: none; position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,0.7); align-items: flex-end; justify-content: center;
+  padding: 0 0 env(safe-area-inset-bottom, 0);
+}
+#note-modal-wrap.open { display: flex; }
+#note-modal {
+  background: var(--bg2); border: 0.5px solid var(--border2);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 16px 16px 24px; width: 100%; max-width: 500px;
+}
+#note-modal h3 { font-size: 14px; font-weight: 500; margin-bottom: 12px; color: var(--text2); }
+#note-input {
+  width: 100%; background: var(--bg3); border: 0.5px solid var(--border2);
+  border-radius: var(--radius-sm); color: var(--text); font-size: 15px;
+  padding: 10px 12px; resize: none; min-height: 72px; outline: none;
+  font-family: inherit;
+}
+#note-actions { display: flex; gap: 8px; margin-top: 10px; }
+#note-actions button {
+  flex: 1; padding: 11px; border-radius: var(--radius-sm); border: 0.5px solid var(--border2);
+  font-size: 14px; cursor: pointer; font-family: inherit;
+}
+#note-skip { background: transparent; color: var(--text2); }
+#note-save { background: var(--text); color: var(--bg); font-weight: 500; border-color: transparent; }
+
+/* ── LOG VIEW ── */
+#view-log { flex: 1; overflow-y: auto; display: none; flex-direction: column; gap: 5px; min-height: 0; }
+#view-log.show { display: flex; }
+#view-grid.hide { display: none; }
+.log-day-label { font-size: 11px; color: var(--text3); font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; padding: 8px 2px 2px; }
+.log-entry {
+  background: var(--bg2); border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm); padding: 9px 12px;
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.log-pip { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+.log-info { flex: 1; min-width: 0; }
+.log-name { font-size: 13px; font-weight: 500; }
+.log-meta { font-size: 11px; color: var(--text2); margin-top: 2px; }
+.log-note { font-size: 12px; color: var(--text2); margin-top: 4px; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-dur { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+#log-empty { font-size: 13px; color: var(--text3); text-align: center; padding: 2rem 0; }
+
+/* ── EXPORT VIEW ── */
+#view-export { flex: 1; overflow-y: auto; display: none; flex-direction: column; gap: 10px; min-height: 0; }
+#view-export.show { display: flex; }
+.exp-card { background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 14px 16px; flex-shrink: 0; }
+.exp-card h3 { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+.exp-card p { font-size: 12px; color: var(--text2); margin-bottom: 12px; line-height: 1.5; }
+.exp-btn {
+  width: 100%; padding: 10px; border-radius: var(--radius-sm);
+  border: 0.5px solid var(--border2); background: var(--bg3); color: var(--text);
+  font-size: 13px; cursor: pointer; transition: background 0.1s; font-family: inherit;
+}
+.exp-btn:hover { background: rgba(255,255,255,0.08); }
+.exp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.stat-box { background: var(--bg3); border-radius: var(--radius-sm); padding: 10px 12px; }
+.stat-val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-lbl { font-size: 11px; color: var(--text2); margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HEADER -->
+  <div id="hdr">
+    <div id="hdr-left">
+      <span id="hdr-title">Time Tracker</span>
+      <span id="hdr-clock"></span>
+    </div>
+    <div id="hdr-tabs">
+      <button class="active" onclick="switchTab('grid')">Track</button>
+      <button onclick="switchTab('log')">Log</button>
+      <button onclick="switchTab('export')">Export</button>
+    </div>
+  </div>
+
+  <!-- ACTIVE TIMERS STACK -->
+  <div id="timer-stack">
+    <div id="no-timers">No active timers · tap an activity to start</div>
+  </div>
+
+  <!-- GRID VIEW -->
+  <div id="view-grid">
+    <div id="act-grid"></div>
+    <div id="sub-layer">
+      <div id="sub-header"></div>
+      <div id="sub-chips"></div>
+    </div>
+  </div>
+
+  <!-- LOG VIEW -->
+  <div id="view-log"></div>
+
+  <!-- EXPORT VIEW -->
+  <div id="view-export">
+    <div class="exp-card">
+      <h3>Daily report</h3>
+      <div class="exp-stats" id="stats-day"></div>
+      <p>All entries from today with start/end times, durations and notes.</p>
+      <button class="exp-btn" onclick="exportCSV('day')">Download today's CSV</button>
+    </div>
+    <div class="exp-card">
+      <h3>Weekly report</h3>
+      <div class="exp-stats" id="stats-week"></div>
+      <p>Last 7 days grouped by date, with per-activity totals.</p>
+      <button class="exp-btn" onclick="exportCSV('week')">Download weekly CSV</button>
+    </div>
+    <div class="exp-card">
+      <h3>Monthly report</h3>
+      <div class="exp-stats" id="stats-month"></div>
+      <p>This calendar month with full breakdown and totals.</p>
+      <button class="exp-btn" onclick="exportCSV('month')">Download monthly CSV</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- NOTE MODAL -->
+<div id="note-modal-wrap">
+  <div id="note-modal">
+    <h3 id="note-modal-title">Add a note (optional)</h3>
+    <textarea id="note-input" placeholder="What were you doing? Any details…" rows="3"></textarea>
+    <div id="note-actions">
+      <button id="note-skip" onclick="submitNote(false)">Skip</button>
+      <button id="note-save" onclick="submitNote(true)">Save entry</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ACTS = [
+  { id:'rest',    label:'Rest',    icon:'🛋', color:'#1D9E75', subs:['Sleep','Nap','Rest','Other','Custom…'] },
+  { id:'eat',     label:'Eat',     icon:'🍽', color:'#EF9F27', subs:['Cook','Breakfast','Lunch','Snack','Dinner','Dine out','Custom…'] },
+  { id:'care',    label:'Care',    icon:'🪥', color:'#D4537E', subs:['Personal','Custom…'] },
+  { id:'billing', label:'Billing', icon:'💳', color:'#7F77DD', subs:['Audit work','EV','Custom…'] },
+  { id:'work',    label:'Work',    icon:'🔨', color:'#378ADD', subs:['House','Garden','Custom…'] },
+  { id:'train',   label:'Train',   icon:'🏊', color:'#D85A30', subs:['Swimming','Tennis','Yoga','Weights','Run','Bike','Custom…'] },
+  { id:'study',   label:'Study',   icon:'📚', color:'#639922', subs:['Language','AI','IDES','Custom…'] },
+  { id:'pets',    label:'Pets',    icon:'🐾', color:'#BA7517', subs:['Food','Train','Play','Custom…'] }
+];
+
+// State
+let timers = {};      // id -> { activity, sub, startTime, timerInt }
+let entries = [];
+let pendingStop = null; // { activity, sub, startTime, endTime } waiting for note
+let currentTab = 'grid';
+let openSubId = null;
+
+function load() { try { entries = JSON.parse(localStorage.getItem('tt_v2') || '[]'); } catch(e){ entries=[]; } }
+function save() { try { localStorage.setItem('tt_v2', JSON.stringify(entries)); } catch(e){} }
+load();
+
+// ── UTILS ──
+function fmtDur(ms) {
+  const s=Math.floor(ms/1000), m=Math.floor(s/60), h=Math.floor(m/60);
+  return h>0?`${h}h ${m%60}m`:m>0?`${m}m ${s%60}s`:`${s}s`;
+}
+function fmtTime(ts){ return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }
+function fmtDate(ts){ return new Date(ts).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}); }
+function esc(s){ return String(s).replace(/,/g,' ').replace(/\n/g,' '); }
+
+// ── TIMERS ──
+function startActivity(id, sub) {
+  const key = id + (sub ? ':' + sub : '');
+  if (timers[key]) return; // already running
+  const act = ACTS.find(a=>a.id===id);
+  const startTime = Date.now();
+  const rowId = 'tr-' + key.replace(/[^a-z0-9]/gi,'-');
+
+  const row = document.createElement('div');
+  row.className = 'trow'; row.id = rowId;
+  row.innerHTML = `
+    <div class="trow-pip" style="background:${act.color}"></div>
+    <span class="trow-name">${act.icon} ${act.label}${sub ? ' · ' + sub : ''}</span>
+    <span class="trow-elapsed" id="el-${rowId}">0s</span>
+    <button class="trow-stop" onclick="stopTimer('${key}')">Stop</button>`;
+
+  const noT = document.getElementById('no-timers');
+  if(noT) noT.remove();
+  document.getElementById('timer-stack').appendChild(row);
+
+  const intv = setInterval(()=>{
+    const el = document.getElementById('el-'+rowId);
+    if(el) el.textContent = fmtDur(Date.now()-startTime);
+  }, 1000);
+
+  timers[key] = { activity: id, sub: sub||'', startTime, timerInt: intv, rowId };
+
+  // Mark button active
+  const btn = document.querySelector(`[data-id="${id}"]`);
+  if(btn) {
+    btn.classList.add('is-active');
+    const cnt = btn.querySelector('.abt-count');
+    const running = Object.values(timers).filter(t=>t.activity===id).length;
+    if(cnt) cnt.textContent = running;
+  }
+  document.getElementById('sub-layer').classList.remove('open');
+  openSubId = null;
+}
+
+function stopTimer(key) {
+  const t = timers[key];
+  if(!t) return;
+  clearInterval(t.timerInt);
+  const row = document.getElementById(t.rowId);
+  if(row) row.remove();
+  if(!Object.keys(timers).length || Object.keys(timers).filter(k=>k!==key).length===0) {
+    if(!document.getElementById('no-timers') && Object.keys(timers).length <= 1) {
+      const d = document.createElement('div');
+      d.id='no-timers'; d.textContent='No active timers · tap an activity to start';
+      document.getElementById('timer-stack').appendChild(d);
+    }
+  }
+
+  const endTime = Date.now();
+  const act = ACTS.find(a=>a.id===t.activity);
+
+  // Update button badge
+  delete timers[key];
+  const btn = document.querySelector(`[data-id="${t.activity}"]`);
+  if(btn) {
+    const running = Object.values(timers).filter(x=>x.activity===t.activity).length;
+    if(running === 0) btn.classList.remove('is-active');
+    const cnt = btn.querySelector('.abt-count');
+    if(cnt) cnt.textContent = running || '';
+  }
+
+  // Show note modal
+  pendingStop = { activity: t.activity, label: act.label, sub: t.sub, startTime: t.startTime, endTime, color: act.color };
+  document.getElementById('note-modal-title').textContent = `Note for ${act.label}${t.sub ? ' · '+t.sub : ''} (optional)`;
+  document.getElementById('note-input').value = '';
+  document.getElementById('note-modal-wrap').classList.add('open');
+  setTimeout(()=>document.getElementById('note-input').focus(), 100);
+}
+
+function submitNote(withText) {
+  if(!pendingStop) return;
+  const note = withText ? document.getElementById('note-input').value.trim() : '';
+  const e = pendingStop;
+  entries.unshift({
+    id: Date.now(),
+    activity: e.activity, label: e.label, sub: e.sub,
+    start: e.startTime, end: e.endTime,
+    duration: e.endTime - e.startTime,
+    color: e.color, note
+  });
+  save();
+  pendingStop = null;
+  document.getElementById('note-modal-wrap').classList.remove('open');
+  if(currentTab === 'log') renderLog();
+
+  // Clean up no-timers label
+  if(Object.keys(timers).length === 0 && !document.getElementById('no-timers')) {
+    const d = document.createElement('div');
+    d.id='no-timers'; d.textContent='No active timers · tap an activity to start';
+    document.getElementById('timer-stack').appendChild(d);
+  }
+}
+
+// ── SUB LAYER ──
+function openSub(id) {
+  const act = ACTS.find(a=>a.id===id);
+  openSubId = id;
+  document.getElementById('sub-header').textContent = `${act.icon} ${act.label} — choose sub-activity`;
+  const grid = document.getElementById('sub-chips');
+  grid.innerHTML = '';
+  act.subs.forEach(s => {
+    const c = document.createElement('button');
+    c.className = 'chip'; c.textContent = s;
+    c.onclick = () => {
+      if(s === 'Custom…') {
+        const custom = prompt(`Enter custom sub-activity for ${act.label}:`);
+        if(custom && custom.trim()) startActivity(id, custom.trim());
+      } else {
+        startActivity(id, s);
+      }
+    };
+    grid.appendChild(c);
+  });
+  document.getElementById('sub-layer').classList.add('open');
+}
+
+// ── BUILD GRID ──
+function buildGrid() {
+  const g = document.getElementById('act-grid');
+  g.innerHTML = '';
+  ACTS.forEach(act => {
+    const btn = document.createElement('div');
+    btn.className = 'abt'; btn.setAttribute('data-id', act.id);
+    btn.innerHTML = `<div class="abt-fill" style="background:${act.color}"></div><div class="abt-ring"></div><span class="abt-icon">${act.icon}</span><span class="abt-label">${act.label}</span><span class="abt-count"></span>`;
+
+    let ptimer=null, didLong=false;
+    const sp = () => { didLong=false; btn.classList.add('pressing'); ptimer=setTimeout(()=>{ didLong=true; btn.classList.remove('pressing'); openSub(act.id); }, 600); };
+    const ep = () => { clearTimeout(ptimer); btn.classList.remove('pressing'); if(!didLong) { if(openSubId===act.id){ document.getElementById('sub-layer').classList.remove('open'); openSubId=null; } else { startActivity(act.id, null); } } };
+    const cp = () => { clearTimeout(ptimer); btn.classList.remove('pressing'); didLong=true; };
+
+    btn.addEventListener('mousedown', sp);
+    btn.addEventListener('mouseup', ep);
+    btn.addEventListener('mouseleave', cp);
+    btn.addEventListener('touchstart', e=>{ e.preventDefault(); sp(); }, {passive:false});
+    btn.addEventListener('touchend', e=>{ e.preventDefault(); ep(); });
+    btn.addEventListener('touchcancel', cp);
+    g.appendChild(btn);
+  });
+}
+
+// ── LOG ──
+function renderLog() {
+  const el = document.getElementById('view-log');
+  if(!entries.length){ el.innerHTML='<div id="log-empty">No entries yet</div>'; return; }
+  let html='', lastDay='';
+  entries.slice(0,150).forEach(e=>{
+    const day=new Date(e.start).toDateString();
+    if(day!==lastDay){ html+=`<div class="log-day-label">${fmtDate(e.start)}</div>`; lastDay=day; }
+    html+=`<div class="log-entry">
+      <div class="log-pip" style="background:${e.color}"></div>
+      <div class="log-info">
+        <div class="log-name">${e.label}${e.sub?' · '+e.sub:''}</div>
+        <div class="log-meta">${fmtTime(e.start)} – ${fmtTime(e.end)}</div>
+        ${e.note?`<div class="log-note">${e.note}</div>`:''}
+      </div>
+      <div class="log-dur">${fmtDur(e.duration)}</div>
+    </div>`;
+  });
+  el.innerHTML=html;
+}
+
+// ── EXPORT ──
+function periodEntries(period) {
+  const now=new Date();
+  return entries.filter(e=>{
+    const d=new Date(e.start);
+    if(period==='day') return d.toDateString()===now.toDateString();
+    if(period==='week'){ const w=new Date(now); w.setDate(now.getDate()-6); return d>=w; }
+    return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear();
+  });
+}
+
+function renderStats() {
+  ['day','week','month'].forEach(p=>{
+    const rows=periodEntries(p);
+    const total=rows.reduce((a,e)=>a+e.duration,0);
+    const acts=[...new Set(rows.map(e=>e.activity))].length;
+    document.getElementById(`stats-${p}`).innerHTML=`
+      <div class="stat-box"><div class="stat-val">${total?fmtDur(total):'—'}</div><div class="stat-lbl">Total tracked</div></div>
+      <div class="stat-box"><div class="stat-val">${rows.length}</div><div class="stat-lbl">Entries · ${acts} activities</div></div>`;
+  });
+}
+
+function exportCSV(period) {
+  const rows=periodEntries(period);
+  if(!rows.length){ alert('No entries for this period.'); return; }
+  const lines=['Date,Day,Start,End,Activity,Sub-activity,Duration (min),Note'];
+  rows.forEach(e=>{
+    const d=new Date(e.start);
+    lines.push([d.toLocaleDateString(),d.toLocaleDateString(undefined,{weekday:'long'}),fmtTime(e.start),fmtTime(e.end),esc(e.label),esc(e.sub||''),((e.duration/60000).toFixed(1)),esc(e.note||'')].join(','));
+  });
+  lines.push('','Activity,,,,,Total (min),');
+  const totals={};
+  rows.forEach(e=>{ totals[e.label]=(totals[e.label]||0)+e.duration; });
+  Object.entries(totals).sort((a,b)=>b[1]-a[1]).forEach(([l,d])=>lines.push(`${l},,,,,${(d/60000).toFixed(1)},`));
+  const csv=lines.join('\n');
+  const blob=new Blob([csv],{type:'text/csv'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=`timetracker-${period}-${new Date().toISOString().slice(0,10)}.csv`; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ── TABS ──
+function switchTab(tab) {
+  currentTab=tab;
+  document.querySelectorAll('#hdr-tabs button').forEach((b,i)=>{ b.classList.toggle('active',['grid','log','export'][i]===tab); });
+  document.getElementById('view-grid').classList.toggle('hide', tab!=='grid');
+  document.getElementById('view-log').classList.toggle('show', tab==='log');
+  document.getElementById('view-export').classList.toggle('show', tab==='export');
+  if(tab==='log') renderLog();
+  if(tab==='export') renderStats();
+}
+
+// ── CLOCK ──
+function clockTick() {
+  const c=document.getElementById('hdr-clock');
+  if(c) c.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+}
+setInterval(clockTick,1000); clockTick();
+
+// ── INIT ──
+buildGrid();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
